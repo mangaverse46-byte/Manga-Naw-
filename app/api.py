@@ -81,6 +81,30 @@ class MangaAPI:
         data = await self._get(base, f'/api/v1/manga/{quote(manga_id, safe="")}/chapters', {'source':source})
         return self._items(data)
 
+    async def download_original(self, image_url: str) -> tuple[bytes, str]:
+        """Download the exact source response bytes; never resize, recompress, or convert."""
+        await self.start()
+        assert self.session is not None
+        from urllib.parse import urlparse
+        import os
+        try:
+            async with self.session.get(image_url, allow_redirects=True) as response:
+                if response.status >= 400:
+                    raise MangaAPIError(f'Original image HTTP {response.status}: {image_url}')
+                content_type = response.headers.get('Content-Type', '').split(';', 1)[0].lower()
+                if not content_type.startswith('image/'):
+                    raise MangaAPIError(f'Source did not return an image ({content_type or "unknown content type"}).')
+                data = await response.read()
+                if not data:
+                    raise MangaAPIError('Source returned an empty image.')
+                filename = os.path.basename(urlparse(str(response.url)).path) or 'manga-page'
+                if '.' not in filename:
+                    ext = content_type.split('/', 1)[1]
+                    filename += '.' + ('jpg' if ext == 'jpeg' else ext)
+                return data, filename
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise MangaAPIError(f'Could not download original image: {exc}') from exc
+
     async def pages(self, source: str, manga_id: str, chapter_id: str) -> list[Any]:
         from urllib.parse import quote
         base = config.fareeqx_api_base_url if source == 'fareeqx' and config.fareeqx_api_base_url else config.manga_api_base_url
