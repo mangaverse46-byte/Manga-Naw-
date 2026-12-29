@@ -2,7 +2,7 @@ from aiogram import Router, F
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, BufferedInputFile, InputMediaDocument
 from .api import api, MangaAPIError
 from .config import SOURCES, config
 from .keyboards import source_keyboard, results_keyboard, chapter_keyboard
@@ -99,19 +99,49 @@ async def open_chapter(call: CallbackQuery):
     chapter_id=str(chapter.get('id') or chapter.get('number') or chapter.get('slug') or '')
     if not chapter_id:
         await call.answer('الفصل لا يحتوي على معرّف.',show_alert=True); return
-    await call.answer('جاري تحميل روابط الصفحات...')
+    await call.answer('جاري جلب الصور الأصلية...')
+    status=await call.message.answer('⏳ يتم تنزيل صفحات الفصل الأصلية دون تعديل أو ضغط...')
     try:
         pages=await api.pages(source,manga_id,chapter_id)
         urls=[]
         for page in pages:
-            url=page if isinstance(page,str) else (page.get('url') or page.get('image') or page.get('src') if isinstance(page,dict) else None)
-            if url and str(url).startswith('http'): urls.append(str(url))
+            if isinstance(page,str):
+                url=page
+            elif isinstance(page,dict):
+                url=page.get('url') or page.get('image') or page.get('src') or page.get('original_url')
+            else:
+                url=None
+            if url and str(url).startswith('http'):
+                urls.append(str(url))
         if not urls:
-            await call.message.answer('لم يرجع المحرك صوراً لهذا الفصل.'); return
+            await status.edit_text('لم يرجع المصدر صوراً لهذا الفصل.')
+            return
+
         title=str(chapter.get('title') or chapter.get('number') or chapter_id)
-        await call.message.answer(f'📄 {title}\nعدد الصفحات: {len(urls)}\n\n'+'\n'.join(f'{i+1}. {url}' for i,url in enumerate(urls[:50])))
+        sent=0
+        # Telegram document uploads preserve the downloaded source bytes.
+        # Do not use sendPhoto: Telegram may resize/re-encode photos.
+        for offset in range(0,len(urls),10):
+            chunk=urls[offset:offset+10]
+            media=[]
+            for position,url in enumerate(chunk, start=offset+1):
+                raw,filename=await api.download_original(url)
+                safe_name=''.join(ch if ch.isalnum() or ch in '._-' else '_' for ch in filename)[:100]
+                if not safe_name:
+                    safe_name=f'page_{position}.jpg'
+                upload=BufferedInputFile(raw,filename=f'{position:03d}_{safe_name}')
+                media.append(InputMediaDocument(media=upload,caption=f'{title} — صفحة {position}' if position==1 else None))
+            if len(media)==1:
+                await call.message.answer_document(media[0].media,caption=media[0].caption)
+            else:
+                await call.message.answer_media_group(media=media)
+            sent += len(media)
+            await status.edit_text(f'📄 {title}\nتم إرسال {sent} من {len(urls)} صفحة أصلية...')
+        await status.edit_text(f'✅ اكتمل الفصل: {title}\nعدد الصفحات: {sent}\nتم إرسال الملفات الأصلية دون معالجة أو ضغط.')
     except MangaAPIError as exc:
-        await call.message.answer(f'تعذر تحميل صفحات الفصل: {exc}')
+        await status.edit_text(f'تعذر جلب الصور الأصلية من المصدر: {exc}')
+    except Exception as exc:
+        await status.edit_text(f'حدث خطأ أثناء إرسال صفحات الفصل: {type(exc).__name__}: {exc}')
 
 @router.message(Command('status'))
 async def status(message: Message):
