@@ -108,7 +108,7 @@ async def open_chapter(call: CallbackQuery):
             if isinstance(page,str):
                 url=page
             elif isinstance(page,dict):
-                url=page.get('url') or page.get('image') or page.get('src') or page.get('original_url')
+                url=page.get('original_url') or page.get('image_url') or page.get('url') or page.get('image') or page.get('src')
             else:
                 url=None
             if url and str(url).startswith('http'):
