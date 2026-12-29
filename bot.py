@@ -1,8 +1,6 @@
 import asyncio
 import logging
 from aiogram import Bot, Dispatcher
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
 from app.config import config
 from app.api import api
 from app.handlers import router
@@ -11,7 +9,7 @@ async def main() -> None:
     if not config.bot_token:
         raise RuntimeError('BOT_TOKEN is missing. Copy .env.example to .env and set your token.')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s | %(levelname)s | %(name)s | %(message)s')
-    bot=Bot(token=config.bot_token,default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot=Bot(token=config.bot_token)
     dp=Dispatcher()
     dp.include_router(router)
     try:
